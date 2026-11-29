@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102a43" />
+    <title>Offline · UKTech T&amp;P</title>
+    <style>
+      :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #f5f8fb; color: #102a43; }
+      body { display: grid; min-height: 100vh; margin: 0; place-items: center; padding: 24px; box-sizing: border-box; }
+      main { width: min(100%, 440px); padding: 32px; border: 1px solid #dbe5ee; border-radius: 20px; background: white; box-shadow: 0 18px 48px #102a4314; }
+      img { width: 64px; height: 64px; object-fit: contain; }
+      h1 { margin: 20px 0 8px; font-size: 1.6rem; }
+      p { color: #52677b; line-height: 1.6; }
+      button { margin-top: 12px; padding: 12px 18px; border: 0; border-radius: 10px; background: #102a43; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/utu-192.png" alt="UKTech T&amp;P" />
+      <h1>You’re offline</h1>
+      <p>Reconnect to the internet and try again. Placement records stay private and are not available offline.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

@@ -8,8 +8,12 @@
   },
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js",
-    "check": "node --check index.js && node --check routes.js && node --check appwrite.js && node --check scripts/setup-appwrite.js && node --check scripts/ensure-storage-bucket.js && node --check scripts/import-uploaded-data.js && node --check scripts/import-templates.js && node --check scripts/import-meeting-notes.js && node --check scripts/provision-login-accounts.js && node --check scripts/classify-company-organizations.js",
+    "dev": "node --watch index.js",
+    "test": "node --test test/*.test.js",
+    "verify:student-session": "node scripts/verify-student-session.js",
+    "migrate:student-portal": "node scripts/migrations/001_student_portal_foundation.js",
+    "migrate:phase5-indexes": "node scripts/migrations/002_phase5_application_notification_indexes.js",
+    "check": "node --check index.js && node --check routes.js && node --check appwrite.js && node --check auth-policy.js && node --check staff-login-service.js && node --check student-auth.js && node --check student-target.js && node --check student-routes.js && node --check student-resume-service.js && node --check student-resume-quota.js && node --check student-password-setup.js && node --check student-email-notification.js && node --check student-provisioning.js && node --check student-provisioning-routes.js && node --check student-opportunity-response.js && node --check student-application-service.js && node --check student-notification-service.js && node --check application-management-routes.js && node --check student-placement-service.js && node --check opportunity-eligibility.js && node --check opportunity-publication-routes.js && node --check student-portal-schema.js && node --check scripts/migrations/001_student_portal_foundation.js && node --check scripts/migrations/002_phase5_application_notification_indexes.js && node --check scripts/verify-student-session.js && node --check scripts/setup-appwrite.js && node --check scripts/import-uploaded-data.js && node --check scripts/import-templates.js && node --check scripts/import-meeting-notes.js && node --check scripts/provision-login-accounts.js && node --check scripts/classify-company-organizations.js",
     "setup:appwrite": "node scripts/setup-appwrite.js",
     "bootstrap:member": "node scripts/bootstrap-member.js",
     "provision:login-accounts": "node scripts/provision-login-accounts.js",
@@ -33,7 +37,6 @@
     "node-appwrite": "^32.0.0"
   },
   "devDependencies": {
-    "nodemon": "^3.1.9",
-    "xlsx": "^0.18.5"
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
   }
 }

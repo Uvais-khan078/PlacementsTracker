@@ -1,6 +1,7 @@
 'use strict';
 
 const sdk = require('node-appwrite');
+const { requireStaffProfile } = require('./auth-policy');
 
 const endpoint = (process.env.APPWRITE_ENDPOINT || '').replace(/\/$/, '');
 const projectId = process.env.APPWRITE_PROJECT_ID;
@@ -23,6 +24,7 @@ const adminClient = missingConfiguration.length
 const adminTables = adminClient ? new sdk.TablesDB(adminClient) : null;
 const adminUsers = adminClient ? new sdk.Users(adminClient) : null;
 const adminStorage = adminClient ? new sdk.Storage(adminClient) : null;
+const adminMessaging = adminClient ? new sdk.Messaging(adminClient) : null;
 const authenticationInFlight = new Map();
 
 function getJwtClient(jwt) {
@@ -44,13 +46,8 @@ async function getMemberProfile(userId) {
     tableId: 'members',
     queries: [sdk.Query.equal('user_id', [userId]), sdk.Query.limit(1)],
   });
-  const profile = result.rows[0];
-  if (!profile) throw new AppError('MEMBER_PROFILE_NOT_FOUND', 'Your account is not provisioned for UKTech T&P.', 403);
-  if (!profile.is_active) throw new AppError('ACCOUNT_INACTIVE', 'This account has been deactivated.', 403);
-  if (!['SUPER_ADMIN', 'COMMITTEE_MEMBER'].includes(profile.role)) {
-    throw new AppError('FORBIDDEN', 'This account has an unsupported application role.', 403);
-  }
-  return profile;
+  try { return requireStaffProfile(result.rows[0]); }
+  catch (error) { throw new AppError(error.code, error.message, error.status); }
 }
 
 async function authenticateRequest(request) {
@@ -78,4 +75,4 @@ class AppError extends Error {
   }
 }
 
-module.exports = { AppError, adminTables, adminUsers, adminStorage, authenticateRequest, databaseId, missingConfiguration, recruitmentBucketId, sdk };
+module.exports = { AppError, adminTables, adminUsers, adminStorage, adminMessaging, authenticateRequest, databaseId, endpoint, getAuthenticatedUser, missingConfiguration, projectId, recruitmentBucketId, sdk };

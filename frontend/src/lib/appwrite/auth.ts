@@ -43,12 +43,12 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   return account.get();
 }
 
-export async function resolveLoginId(loginId: string): Promise<string> {
+export async function resolveLoginId(loginId: string, password: string): Promise<string> {
   const backendUrl = import.meta.env.VITE_BACKEND_URL === undefined ? 'http://localhost:5000' : import.meta.env.VITE_BACKEND_URL;
   let response: Response;
   try {
     response = await fetch(`${backendUrl}/api/auth/login-target`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: loginId }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: loginId, password }),
     });
   } catch (error) {
     signalBackendProblem();
@@ -85,6 +85,15 @@ export async function sendEmailVerification(url: string): Promise<void> {
 
 export async function verifyAccountEmail(userId: string, secret: string): Promise<void> {
   await account.updateVerification(userId, secret);
+  invalidateSessionJwt();
+}
+
+export async function sendPasswordRecovery(email: string, url: string): Promise<void> {
+  await account.createRecovery(email.trim().toLowerCase(), url);
+}
+
+export async function completePasswordRecovery(userId: string, secret: string, newPassword: string): Promise<void> {
+  await account.updateRecovery(userId, secret, newPassword);
   invalidateSessionJwt();
 }
 

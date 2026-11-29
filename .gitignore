@@ -8,6 +8,7 @@ build/
 .vite/
 coverage/
 *.tsbuildinfo
+.gradle/
 
 # Environment variables
 .env

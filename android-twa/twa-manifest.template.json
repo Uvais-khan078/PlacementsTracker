@@ -1,0 +1,16 @@
+{
+  "packageId": "app.vercel.placements_tracker_utu",
+  "host": "placements-tracker-utu.vercel.app",
+  "name": "UKTech T&P | Placement Tracker",
+  "launcherName": "UKTech T&P",
+  "display": "standalone",
+  "themeColor": "#102A43",
+  "backgroundColor": "#F5F8FB",
+  "startUrl": "/",
+  "iconUrl": "https://placements-tracker-utu.vercel.app/icons/utu-512.png",
+  "maskableIconUrl": "https://placements-tracker-utu.vercel.app/icons/utu-maskable-512.png",
+  "webManifestUrl": "https://placements-tracker-utu.vercel.app/manifest.webmanifest",
+  "fullScopeUrl": "https://placements-tracker-utu.vercel.app/",
+  "orientation": "any",
+  "minSdkVersion": 24
+}

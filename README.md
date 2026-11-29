@@ -8,7 +8,8 @@ Central Training & Placement workspace for VMSB Uttarakhand Technical University
 - Company, contact, lead, outreach, follow-up, opportunity, student, application, interview and academic-confirmation records.
 - Search, filters, reports, dashboard charts, notifications and audit history.
 - Spreadsheet copy/paste import, bulk updates, review reports and safe undo.
-- Private recruitment evidence documents. Student resume files are not stored in this application.
+- Private recruitment evidence documents plus private student-owned resume files in Appwrite Storage.
+- Installable PWA with university app icons and an offline connection screen; private student/staff data is not available offline.
 
 ## Requirements
 
@@ -37,6 +38,8 @@ npm run dev
 ```
 
 Open <http://localhost:5173>. Set the public Appwrite endpoint, project ID and database ID in `frontend/.env.local`; these are build-time client settings. Set `VITE_BACKEND_URL=http://localhost:5000` for local development. Never put `APPWRITE_API_KEY` in a `VITE_` variable or frontend file. Public registration is disabled; members sign in with Login IDs provisioned by the TPO.
+
+The production build registers the static-only service worker and includes the PWA manifest and install icons. Use `npm run build` followed by `npm run preview` to check installability; offline mode shows a connection screen and never provides cached private records. The local debug APK is built from `android-twa/project/` with `./gradlew assembleDebug`; its package ID is provisional and it is not release-ready or a verified Trusted Web Activity until the university approves the ID and the canonical host serves a valid Digital Asset Links file.
 
 ## Login account onboarding
 
@@ -79,6 +82,8 @@ Set the Vercel project's Root Directory to `backend` and configure these Product
 
 Deploy this project to <https://placements-tracker-backend.vercel.app>. The Express app exports a Vercel-compatible handler and still supports `npm run dev` locally.
 
+Student access and provisioning stay disabled unless their backend feature flags are enabled and the Appwrite target guard passes. To enable the hosted Vercel environment against the already approved shared **test** Appwrite project, set `STUDENT_PORTAL_ENABLED=true`, `STUDENT_PROVISIONING_ENABLED=true`, `STUDENT_REQUIRE_EMAIL_VERIFICATION=false`, and set `STUDENT_INITIAL_PASSWORD` privately to the approved temporary password. Also set `STUDENT_PORTAL_TARGET=isolated-test` and the four `STUDENT_PORTAL_TEST_*` values to exactly match `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID`, `APPWRITE_DATABASE_ID`, and `APPWRITE_API_KEY`. Do this only while those Appwrite values point to the approved test project; the runtime rejects a mismatch. Keep all API keys and temporary passwords in Vercel's backend-only environment settings, never in Git or frontend variables. The approved identity check is TPO roster plus TNP group roll call, and students must change the temporary password at first sign-in.
+
 ### Frontend project
 
 Set the Vercel project's Root Directory to `frontend`, Framework Preset to Vite, Build Command to `npm run build`, and Output Directory to `dist`. Configure these Production Environment Variables before building:
@@ -96,6 +101,8 @@ Deploy to <https://placements-tracker-utu.vercel.app>. The university logo is us
 Add `https://placements-tracker-utu.vercel.app` as an Appwrite Web Platform and allow it in the Auth redirect/domain configuration. Set the backend CORS origin to that exact frontend URL. Keep the Appwrite server key in the backend Vercel environment only.
 
 Vercel Functions cap request and response bodies at 4.5 MB. The Vercel frontend is configured for 4 MB document uploads to stay under that platform limit; local/container deployments can retain the Appwrite bucket's larger upload limit. For larger production uploads, move the upload path to a direct authenticated Appwrite Storage upload or host the API outside Vercel Functions.
+
+Student resumes are private PDFs stored under owner-scoped Appwrite Storage permissions, with a 10 MB service limit. Uploads fail closed until the backend has an atomic shared quota store. The approved policy is **2 uploads per student per 24 hours**; configure `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `STUDENT_RESUME_UPLOADS_PER_WINDOW=2`, and `STUDENT_RESUME_QUOTA_WINDOW_SECONDS=86400` in the backend environment. Do not put the Redis token in frontend variables or commit it.
 
 After deployment, verify:
 

@@ -21,6 +21,8 @@ const AuditPage = lazy(() => import('./features/audit/AuditPage'));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
 import { BackendUnavailableScreen, DashboardLoadingScreen, ModuleLoadingScreen, NotFoundScreen } from './features/system/SystemScreens';
 import FirstLoginSetup from './features/auth/FirstLoginSetup';
+import PasswordRecovery from './features/auth/PasswordRecovery';
+const StudentPortal = lazy(() => import('./features/student/StudentPortal'));
 
 const navigation = ['Dashboard', 'Companies', 'Leads', 'Contacts', 'Communications', 'Follow-ups', 'Opportunities', 'Academic confirmations', 'Students', 'Applications', 'Interviews', 'Meeting notes', 'Templates', 'Reports'];
 const navAbbreviations: Record<string, string> = { Dashboard: 'Db', Companies: 'Co', Leads: 'Le', Contacts: 'Ct', Communications: 'Cm', 'Follow-ups': 'Fu', Opportunities: 'Op', 'Academic confirmations': 'Ac', Students: 'St', Applications: 'Ap', Interviews: 'In', 'Meeting notes': 'Mn', Templates: 'Te', Reports: 'Re' };
@@ -28,6 +30,7 @@ function navShort(page: string) { return navAbbreviations[page] || page.slice(0,
 
 export default function App() {
   const [session, setSession] = useState<SessionState>({ status: 'loading' });
+  const [showRecovery, setShowRecovery] = useState(() => new URLSearchParams(window.location.search).get('password_recovery') === '1');
   const [activePage, setActivePage] = useState('Dashboard');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -55,6 +58,7 @@ export default function App() {
   const visibleAccess = isSuperAdmin ? 'WRITE' : session.status === 'signed-in' ? session.profile?.permissions?.[visiblePage] || 'WRITE' : 'WRITE';
 
   useEffect(() => {
+    if (window.location.pathname.startsWith('/student')) return;
     getCurrentUser().then(async (user) => {
       if (!user) {
         setSession({ status: 'signed-out' });
@@ -73,6 +77,7 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('password_recovery') === '1') return;
     const userId = params.get('userId'); const secret = params.get('secret');
     if (!userId || !secret) return;
     verifyAccountEmail(userId, secret).then(() => {
@@ -96,9 +101,13 @@ export default function App() {
   const handleSignIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
+    if (loginId.trim().length > 40) {
+      setError('Staff Login IDs can be at most 40 characters. Students should use the Student Portal and sign in with their university email.');
+      return;
+    }
     setBusy(true);
     try {
-      const email = await resolveLoginId(loginId.trim());
+      const email = await resolveLoginId(loginId.trim(), password);
       const user = await signIn(email, password);
       const profile = await getTrustedProfile();
       setSession({ status: 'signed-in', userEmail: user.email, profile, profileStatus: 'pending' });
@@ -158,11 +167,13 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  if (window.location.pathname.startsWith('/student')) return <Suspense fallback={<ModuleLoadingScreen />}><StudentPortal /></Suspense>;
   if (!['/', '/index.html'].includes(window.location.pathname)) return <NotFoundScreen />;
+  if (showRecovery) return <PasswordRecovery onBack={() => setShowRecovery(false)} />;
   if (backendUnavailable) return <BackendUnavailableScreen />;
   if (session.status === 'loading') return <div className="app-loading-screen"><div className="loading-orbit"><span /></div><div><p className="eyebrow">UKTech T&amp;P</p><strong>Connecting securely</strong><span>Checking your account and placement workspace…</span></div></div>;
   if (session.status === 'signed-out') {
-    return <LoginScreen loginId={loginId} password={password} error={error} busy={busy} onLoginIdChange={setLoginId} onPasswordChange={setPassword} onSubmit={handleSignIn} />;
+    return <LoginScreen loginId={loginId} password={password} error={error} busy={busy} onLoginIdChange={setLoginId} onPasswordChange={setPassword} onSubmit={handleSignIn} onForgotPassword={() => setShowRecovery(true)} />;
   }
   if (session.profile?.mustChangeCredentials) {
     return <FirstLoginSetup profile={session.profile} onSignOut={() => void handleSignOut()} />;
@@ -190,8 +201,8 @@ export default function App() {
   );
 }
 
-function LoginScreen({ loginId, password, error, busy, onLoginIdChange, onPasswordChange, onSubmit }: { loginId: string; password: string; error: string; busy: boolean; onLoginIdChange: (value: string) => void; onPasswordChange: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <main className="login-screen"><div className="login-art"><p className="eyebrow">Internal operations workspace</p><h1>From first contact to final selection.</h1><p>One trusted system for the Central Training &amp; Placement Committee.</p><div className="login-rule"><span />Company discovery · outreach · recruitment</div></div><section className="login-card"><div className="brand"><div className="brand-mark">UT</div><div><strong>UKTech T&amp;P</strong><span>VMSB Uttarakhand Technical University</span></div></div><div className="login-copy"><p className="eyebrow">Welcome back</p><h2>Sign in to continue</h2><p>Use the Login ID created by the TPO. Public registration is disabled.</p></div>{!hasPublicAppwriteConfig() && <div className="inline-warning">Appwrite public configuration is missing. Create `frontend/.env.local` from `.env.example` before signing in.</div>}{error && <div className="inline-error">{error}</div>}<form onSubmit={onSubmit}><label>Login ID<input value={loginId} onChange={(event) => onLoginIdChange(event.target.value)} autoComplete="username" placeholder="TPO_UTU or MEMBER_1" required /></label><label>Password<input type="password" value={password} onChange={(event) => onPasswordChange(event.target.value)} autoComplete="current-password" required /></label><button className="primary-button" disabled={busy || !hasPublicAppwriteConfig()}>{busy ? 'Signing in...' : 'Sign in'}</button></form><small>Access is controlled by Appwrite Auth and the trusted member profile.</small></section></main>;
+function LoginScreen({ loginId, password, error, busy, onLoginIdChange, onPasswordChange, onSubmit, onForgotPassword }: { loginId: string; password: string; error: string; busy: boolean; onLoginIdChange: (value: string) => void; onPasswordChange: (value: string) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onForgotPassword: () => void }) {
+  return <main className="login-screen"><div className="login-art"><p className="eyebrow">Internal operations workspace</p><h1>From first contact to final selection.</h1><p>One trusted system for the Central Training &amp; Placement Committee.</p><div className="login-rule"><span />Company discovery · outreach · recruitment</div></div><section className="login-card"><div className="brand"><div className="brand-mark">UT</div><div><strong>UKTech T&amp;P</strong><span>VMSB Uttarakhand Technical University</span></div></div><div className="login-copy"><p className="eyebrow">Welcome back</p><h2>Sign in to continue</h2><p>Use the Login ID created by the TPO. Public registration is disabled.</p></div>{!hasPublicAppwriteConfig() && <div className="inline-warning">Appwrite public configuration is missing. Create `frontend/.env.local` from `.env.example` before signing in.</div>}{error && <div className="inline-error">{error}</div>}<form onSubmit={onSubmit}><label>Login ID<input value={loginId} onChange={(event) => onLoginIdChange(event.target.value)} autoComplete="username" placeholder="TPO_UTU or MEMBER_1" required /></label><label>Password<input type="password" value={password} onChange={(event) => onPasswordChange(event.target.value)} autoComplete="current-password" required /></label><button className="primary-button" disabled={busy || !hasPublicAppwriteConfig()}>{busy ? 'Signing in...' : 'Sign in'}</button></form><a className="login-student-link" href="/student/login">Student? Sign in with your university email</a><button type="button" className="text-button" onClick={onForgotPassword}>Forgot password?</button><small>Access is controlled by Appwrite Auth and the trusted member profile.</small></section></main>;
 }
 
 type SearchResult = { id: string; type: string; title: string; subtitle: string; page: string };

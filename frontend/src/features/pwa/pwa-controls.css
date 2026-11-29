@@ -1,0 +1,3 @@
+.pwa-controls { position: fixed; z-index: 120; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
+.pwa-controls button { min-height: 42px; padding: 10px 15px; border: 1px solid #102a43; border-radius: 12px; background: #102a43; color: #fff; box-shadow: 0 8px 24px #102a4333; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.pwa-controls .pwa-update-button { background: #fff; color: #102a43; }

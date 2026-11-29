@@ -39,6 +39,12 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; color: #102a43; }
 .member-detail .related-sections ul { color: #486581; font-size: .76rem; margin: 0; padding-left: 18px; }
 .member-detail .related-sections li { margin: 5px 0; }
 .member-detail .related-sections p { font-size: .75rem; margin: 0; }
+.student-account-panel { background: #f5f9fc; margin-top: 16px; padding: 16px; }
+.student-account-panel .panel-heading { margin-bottom: 10px; }
+.student-account-panel h4 { color: #102a43; margin: 0; }
+.student-account-panel .check-row { align-items: center; color: #334e68; display: flex; font-size: .8rem; gap: 9px; margin: 10px 0; }
+.student-account-panel .check-row input { accent-color: #0e7490; height: 16px; width: 16px; }
+.student-account-panel .muted { font-size: .78rem; }
 .business-detail .related-sections section { background: #f7fafc; padding: 14px; }
 .business-detail .related-sections h4 { color: #102a43; font-size: .82rem; margin: 0 0 8px; }
 .business-detail .related-sections h4 span { color: #0e7490; margin-left: 5px; }
@@ -403,3 +409,13 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; color: #102a43; }
 .system-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .system-actions .primary-button, .system-actions .secondary-button { align-items: center; display: inline-flex; justify-content: center; margin: 0; text-decoration: none; }
 @media (max-width: 900px) { .loading-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }.loading-panels { grid-template-columns: 1fr; }.loading-intro { align-items: flex-start; padding: 17px; }.loading-intro h2 { font-size: 1.2rem; }.system-card { padding: 27px 22px; }.archive-loading-table > div { gap: 8px; grid-template-columns: 1.5fr 1fr .6fr; }.archive-loading-table i:nth-child(4) { display: none; } }
+.login-student-link { color: #0b7285; display: block; font-size: .84rem; font-weight: 700; margin: 16px 0; text-align: center; text-decoration: none; }
+.login-student-link:hover { text-decoration: underline; }
+
+/* Keep the install prompt in document flow on the login screens so it never covers the login footer. */
+body:has(.login-screen) .pwa-controls,
+body:has(.student-login-screen) .pwa-controls {
+  bottom: auto;
+  margin: 12px 16px 16px auto;
+  position: static;
+}

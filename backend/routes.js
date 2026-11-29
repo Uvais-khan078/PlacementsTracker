@@ -3,9 +3,24 @@
 const express = require('express');
 const crypto = require('crypto');
 const { InputFile } = require('node-appwrite/file');
-const { AppError, adminTables, adminUsers, adminStorage, authenticateRequest, databaseId, recruitmentBucketId, sdk } = require('./appwrite');
+const { AppError, adminTables, adminUsers, adminStorage, authenticateRequest, databaseId, endpoint, projectId, recruitmentBucketId, sdk } = require('./appwrite');
+const { createStaffLoginService } = require('./staff-login-service');
 
 const router = express.Router();
+let opportunityUpdateNotifier = async () => undefined;
+let applicationStatusChangeNotifier = async () => undefined;
+const resolveStaffLoginTarget = createStaffLoginService({
+  findMember: async (loginId) => {
+    const result = await adminTables.listRows(databaseId, 'members', [sdk.Query.equal('login_id', [loginId]), sdk.Query.limit(1)]);
+    return result.rows[0] || null;
+  },
+  verifyPassword: async (emailAddress, password) => {
+    const client = new sdk.Client().setEndpoint(endpoint).setProject(projectId);
+    return new sdk.Account(client).createEmailPasswordSession(emailAddress, password);
+  },
+  revokeSession: async (userId, sessionId) => adminUsers.deleteSession({ userId, sessionId }),
+  AppError,
+});
 let legacySourceFilesCache = { expiresAt: 0, files: [], total: 0 };
 const completeReadCache = new Map();
 const COMPLETE_READ_CACHE_TTL_MS = 5000;
@@ -211,12 +226,8 @@ function dateValue(value, field, required = false) { if (!value && !required) re
 
 router.post('/auth/login-target', async (request, response, next) => {
   try {
-    const loginId = text(request.body?.login_id, 'login_id', 40).toLowerCase();
-    if (!loginId) throw new AppError('VALIDATION_ERROR', 'Login ID is required.', 400);
-    const result = await listRows('members', [sdk.Query.equal('login_id', [loginId]), sdk.Query.limit(1)]);
-    const member = result.rows[0];
-    if (!member || !member.is_active) throw new AppError('UNAUTHENTICATED', 'Invalid Login ID or password.', 401);
-    response.json({ ok: true, data: { email: member.email }, meta: { requestId: requestId(request) } });
+    const data = await resolveStaffLoginTarget(request.body?.login_id, request.body?.password);
+    response.json({ ok: true, data, meta: { requestId: requestId(request) } });
   } catch (error) { next(error); }
 });
 
@@ -1298,6 +1309,8 @@ router.patch('/opportunities/:opportunityId', async (request, response, next) =>
     data.updated_at = now(); data.updated_by = member.user_id;
     const row = await adminTables.updateRow(databaseId, 'opportunities', existing.$id, data);
     await audit(member, body.assign_to_member_id !== undefined ? 'ASSIGN' : 'UPDATE', 'opportunities', row.$id, { opportunity_status: existing.opportunity_status, owner_member_id: existing.owner_member_id }, { opportunity_status: data.opportunity_status, owner_member_id: row.owner_member_id }, request);
+    try { await opportunityUpdateNotifier({ opportunity: row, changedFields: Object.keys(body), actorUserId: member.user_id }); }
+    catch { console.error('Student opportunity update notification could not be queued.'); }
     response.json({ ok: true, data: safeOpportunityView(row, member), meta: { requestId: requestId(request) } });
   } catch (error) { next(error); }
 });
@@ -1407,7 +1420,13 @@ router.patch('/applications/:applicationId', async (request, response, next) => 
     if (body.notes !== undefined) data.notes = text(body.notes, 'notes', 3000);
     if (body.assign_to_member_id !== undefined) { if (member.role !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'Only TPO can reassign ownership.', 403); data.owner_member_id = await resolveOwner(member, body.assign_to_member_id); }
     data.updated_at = now(); data.updated_by = member.user_id;
-    const row = await adminTables.updateRow(databaseId, 'applications', existing.$id, data); await audit(member, body.assign_to_member_id !== undefined ? 'ASSIGN' : 'UPDATE', 'applications', row.$id, { application_status: existing.application_status, owner_member_id: existing.owner_member_id }, { application_status: data.application_status, owner_member_id: row.owner_member_id }, request); response.json({ ok: true, data: safeBusinessView(row, member), meta: { requestId: requestId(request) } });
+    const row = await adminTables.updateRow(databaseId, 'applications', existing.$id, data);
+    await audit(member, body.assign_to_member_id !== undefined ? 'ASSIGN' : 'UPDATE', 'applications', row.$id, { application_status: existing.application_status, owner_member_id: existing.owner_member_id }, { application_status: data.application_status, owner_member_id: row.owner_member_id }, request);
+    if (existing.application_status !== row.application_status) {
+      try { await applicationStatusChangeNotifier({ application: row, previousStatus: existing.application_status, nextStatus: row.application_status, actor: member }); }
+      catch { console.error('Application status notification could not be queued.'); }
+    }
+    response.json({ ok: true, data: safeBusinessView(row, member), meta: { requestId: requestId(request) } });
   } catch (error) { next(error); }
 });
 
@@ -1424,7 +1443,7 @@ router.get('/resume-shares', async (request, response, next) => {
 
 router.post('/resume-shares', async (request, response, next) => {
   try {
-    const { member } = request.auth; const body = request.body || {}; const opportunity = await getDocumentEntity('OPPORTUNITY', text(body.opportunity_id, 'opportunity_id', 36)); const student = await getDocumentEntity('STUDENT', text(body.student_id, 'student_id', 36));  const timestamp = now();
+    const { member } = request.auth; const body = request.body || {}; const opportunity = await getRow('opportunities', text(body.opportunity_id, 'opportunity_id', 36)); const student = await getRow('students', text(body.student_id, 'student_id', 36)); const timestamp = now();
     const contactId = text(body.shared_with_contact_id, 'shared_with_contact_id', 36); if (contactId) await optionalRelated('contacts', contactId, opportunity.company_id);
     const communicationId = text(body.communication_id, 'communication_id', 36); if (communicationId) { const communication = await getRow('communications', communicationId); if (communication.company_id !== opportunity.company_id || (communication.opportunity_id && communication.opportunity_id !== opportunity.$id)) throw new AppError('VALIDATION_ERROR', 'The communication reference must belong to this opportunity company.', 400);  }
     const data = { opportunity_id: opportunity.$id, student_id: student.$id, shared_with_contact_id: contactId, communication_id: communicationId, shared_at: dateValue(body.shared_at, 'shared_at') || timestamp, shared_by: member.user_id, channel: enumValue(body.channel, 'channel', ['EMAIL', 'LINKEDIN', 'PHONE', 'OTHER']), batch_id: text(body.batch_id, 'batch_id', 36), notes: text(body.notes, 'notes', 2000), owner_member_id: await resolveOwner(member, body.assign_to_member_id), created_at: timestamp };
@@ -1661,4 +1680,7 @@ router.post('/imports/:batchId/commit', async (request, response, next) => {
 });
 
 
-module.exports = { router, errorHandler: (error, _request, response, _next) => { const status = error.status || 500; if (status >= 500) console.error(error); response.status(status).json({ ok: false, error: { code: error.code || 'INTERNAL_ERROR', message: status >= 500 ? 'An unexpected server error occurred.' : error.message, ...(error.fieldErrors ? { fieldErrors: error.fieldErrors } : {}) } }); } };
+function setOpportunityUpdateNotifier(notifier) { if (typeof notifier !== 'function') throw new TypeError('Opportunity update notifier must be a function.'); opportunityUpdateNotifier = notifier; }
+function setApplicationStatusChangeNotifier(notifier) { if (typeof notifier !== 'function') throw new TypeError('Application status notifier must be a function.'); applicationStatusChangeNotifier = notifier; }
+
+module.exports = { router, setOpportunityUpdateNotifier, setApplicationStatusChangeNotifier, errorHandler: (error, _request, response, _next) => { const status = error.status || 500; if (status >= 500) console.error(error); response.status(status).json({ ok: false, error: { code: error.code || 'INTERNAL_ERROR', message: status >= 500 ? 'An unexpected server error occurred.' : error.message, ...(error.fieldErrors ? { fieldErrors: error.fieldErrors } : {}) } }); } };
