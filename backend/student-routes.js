@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { isIsolatedStudentTarget } = require('./student-target');
+const { isStudentPortalTargetConfigured } = require('./student-target');
 
 const PROFILE_FIELDS = Object.freeze([
   'full_name', 'university_roll_number', 'university_email', 'personal_email', 'phone',
@@ -24,11 +24,11 @@ function isStudentPortalEnabled(env = process.env) { return env.STUDENT_PORTAL_E
 
 function mountStudentRoutes(app, router, errorHandler, enabled = isStudentPortalEnabled()) {
   if (enabled) {
-    if (isIsolatedStudentTarget()) {
+    if (isStudentPortalTargetConfigured()) {
       app.use('/api/student', router);
       app.use('/api/student', errorHandler);
     } else {
-      app.use('/api/student', (_request, response) => response.status(503).json({ ok: false, error: { code: 'ISOLATED_TEST_TARGET_REQUIRED', message: 'Student APIs can only be enabled against the configured isolated test project and database.' } }));
+      app.use('/api/student', (_request, response) => response.status(503).json({ ok: false, error: { code: 'APPWRITE_TARGET_NOT_CONFIRMED', message: 'Student APIs require an explicitly confirmed Appwrite target.' } }));
     }
   } else {
     app.use('/api/student', (_request, response) => response.status(404).json({ ok: false, error: { code: 'STUDENT_PORTAL_DISABLED', message: 'Student portal APIs are disabled.' } }));

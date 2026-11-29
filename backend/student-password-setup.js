@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { isIsolatedStudentTarget } = require('./student-target');
+const { isStudentPortalTargetConfigured } = require('./student-target');
 const { STUDENT_FIRST_LOGIN_LABEL } = require('./student-auth');
 
 function createStudentPasswordSetupRouter({ getAuthenticatedUser, getAuthUser, findMappingsByUserId, findStudentById, updateAuthPassword, updateAuthLabels, initialPassword }) {
@@ -52,11 +52,11 @@ function createStudentPasswordSetupRouter({ getAuthenticatedUser, getAuthUser, f
 function mountStudentPasswordSetupRoutes(app, router, errorHandler, enabled = process.env.STUDENT_PORTAL_ENABLED === 'true') {
   if (!enabled) {
     app.use('/api/student-password-setup', (_request, response) => response.status(404).json({ ok: false, error: { code: 'STUDENT_PORTAL_DISABLED', message: 'Student password setup is unavailable.' } }));
-  } else if (isIsolatedStudentTarget()) {
+  } else if (isStudentPortalTargetConfigured()) {
     app.use('/api/student-password-setup', router);
     app.use('/api/student-password-setup', errorHandler);
   } else {
-    app.use('/api/student-password-setup', (_request, response) => response.status(503).json({ ok: false, error: { code: 'ISOLATED_TEST_TARGET_REQUIRED', message: 'Student password setup is unavailable in this runtime.' } }));
+    app.use('/api/student-password-setup', (_request, response) => response.status(503).json({ ok: false, error: { code: 'APPWRITE_TARGET_NOT_CONFIRMED', message: 'Student password setup requires an explicitly confirmed Appwrite target.' } }));
   }
 }
 

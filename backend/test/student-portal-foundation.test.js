@@ -201,7 +201,7 @@ test('student features require exact isolated-test endpoint, project, database a
   assert.equal(isIsolatedStudentTarget({ ...isolated, STUDENT_PORTAL_TARGET: 'production' }), false);
 });
 
-test('enabled student routes refuse a non-isolated Appwrite target', async () => {
+test('enabled student routes refuse an Appwrite target without explicit confirmation', async () => {
   const app = express();
   mountStudentRoutes(app, express.Router(), studentRouteErrorHandler, true);
   mountStudentProvisioningRoutes(app, express.Router(), studentProvisioningRouteErrorHandler, true);
@@ -210,7 +210,7 @@ test('enabled student routes refuse a non-isolated Appwrite target', async () =>
     for (const path of ['/api/student/profile', '/api/student-admin/students/student-1/status']) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
       assert.equal(response.status, 503);
-      assert.equal((await response.json()).error.code, 'ISOLATED_TEST_TARGET_REQUIRED');
+      assert.equal((await response.json()).error.code, 'APPWRITE_TARGET_NOT_CONFIRMED');
     }
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });

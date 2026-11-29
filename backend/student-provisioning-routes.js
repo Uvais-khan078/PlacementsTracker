@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { isIsolatedStudentTarget } = require('./student-target');
+const { isStudentPortalTargetConfigured } = require('./student-target');
 
 function createStudentProvisioningRouter({ authenticateRequest, provisionStudent, activateStudent, reactivateStudent, deactivateStudent, resendSetupEmail, getAccountStatus }) {
   const dependencies = [authenticateRequest, provisionStudent, activateStudent, reactivateStudent, deactivateStudent, resendSetupEmail, getAccountStatus];
@@ -58,11 +58,11 @@ function isStudentProvisioningEnabled(env = process.env) { return env.STUDENT_PR
 
 function mountStudentProvisioningRoutes(app, router, errorHandler, enabled = isStudentProvisioningEnabled()) {
   if (enabled) {
-    if (isIsolatedStudentTarget()) {
+    if (isStudentPortalTargetConfigured()) {
       app.use('/api/student-admin', router);
       app.use('/api/student-admin', errorHandler);
     } else {
-      app.use('/api/student-admin', (_request, response) => response.status(503).json({ ok: false, error: { code: 'ISOLATED_TEST_TARGET_REQUIRED', message: 'Student account management can only be enabled against the configured isolated test project and database.' } }));
+      app.use('/api/student-admin', (_request, response) => response.status(503).json({ ok: false, error: { code: 'APPWRITE_TARGET_NOT_CONFIRMED', message: 'Student account management requires an explicitly confirmed Appwrite target.' } }));
     }
   } else {
     app.use('/api/student-admin', (_request, response) => response.status(404).json({ ok: false, error: { code: 'STUDENT_PROVISIONING_DISABLED', message: 'Student account provisioning is disabled.' } }));

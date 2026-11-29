@@ -21,7 +21,7 @@ const { createStudentResumeService } = require('./student-resume-service');
 const { createResumeQuotaFromEnvironment } = require('./student-resume-quota');
 const { createStudentEmailNotificationService } = require('./student-email-notification');
 const { applicationManagementErrorHandler, createApplicationManagementRouter } = require('./application-management-routes');
-const { isIsolatedStudentTarget } = require('./student-target');
+const { isStudentPortalTargetConfigured } = require('./student-target');
 const { createStudentPasswordSetupRouter, mountStudentPasswordSetupRoutes, studentPasswordSetupErrorHandler } = require('./student-password-setup');
 
 const app = express();
@@ -86,7 +86,8 @@ app.get('/api/health', async (_request, response) => {
     console.error(`Appwrite Storage health probe failed: ${code || 'unknown'}`);
   }
   const ready = databaseReachable && storageReady;
-  response.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'degraded', service: 'uktech-tp-backend', appwrite: { configured: true, databaseReachable, storageReady, ...(ready ? {} : { diagnostics }) }, studentPortal: { enabled: isStudentPortalEnabled(), provisioningEnabled: isStudentProvisioningEnabled(), emailVerificationRequired: requireStudentEmailVerification, resumeUploadQuotaConfigured: Boolean(studentResumeQuota) }, timestamp: new Date().toISOString() });
+  const studentTargetConfigured = isStudentPortalTargetConfigured();
+  response.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'degraded', service: 'uktech-tp-backend', appwrite: { configured: true, databaseReachable, storageReady, ...(ready ? {} : { diagnostics }) }, studentPortal: { enabled: isStudentPortalEnabled() && studentTargetConfigured, provisioningEnabled: isStudentProvisioningEnabled() && studentTargetConfigured, targetConfigured: studentTargetConfigured, emailVerificationRequired: requireStudentEmailVerification, resumeUploadQuotaConfigured: Boolean(studentResumeQuota) }, timestamp: new Date().toISOString() });
 });
 
 const resolveStudentIdentity = createStudentIdentityResolver({
@@ -453,11 +454,11 @@ mountStudentPasswordSetupRoutes(app, studentPasswordSetupRouter, studentPassword
 mountStudentRoutes(app, studentRouter, studentRouteErrorHandler, isStudentPortalEnabled());
 mountStudentProvisioningRoutes(app, studentProvisioningRouter, studentProvisioningRouteErrorHandler, isStudentProvisioningEnabled());
 mountOpportunityPublicationRoutes(app, opportunityPublicationRouter, opportunityPublicationErrorHandler, isOpportunityPublishingEnabled());
-if (isStudentPortalEnabled() && isIsolatedStudentTarget()) {
+if (isStudentPortalEnabled() && isStudentPortalTargetConfigured()) {
   app.use('/api/application-management', applicationManagementRouter);
   app.use('/api/application-management', applicationManagementErrorHandler);
 } else {
-  app.use('/api/application-management', (_request, response) => response.status(isStudentPortalEnabled() ? 503 : 404).json({ ok: false, error: { code: isStudentPortalEnabled() ? 'ISOLATED_TEST_TARGET_REQUIRED' : 'STUDENT_PORTAL_DISABLED', message: 'Student application management is unavailable in this runtime.' } }));
+  app.use('/api/application-management', (_request, response) => response.status(isStudentPortalEnabled() ? 503 : 404).json({ ok: false, error: { code: isStudentPortalEnabled() ? 'APPWRITE_TARGET_NOT_CONFIRMED' : 'STUDENT_PORTAL_DISABLED', message: 'Student application management is unavailable in this runtime.' } }));
 }
 app.use('/api', apiRouter);
 app.use(errorHandler);

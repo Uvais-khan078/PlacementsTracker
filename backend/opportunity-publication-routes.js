@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { isIsolatedStudentTarget } = require('./student-target');
+const { isStudentPortalTargetConfigured } = require('./student-target');
 const { validateEligibilityCriteria } = require('./opportunity-eligibility');
 
 const MAX_ROWS = 10000;
@@ -154,7 +154,7 @@ function createOpportunityPublicationRouter({ authenticateRequest, getOpportunit
 function isOpportunityPublishingEnabled(env = process.env) { return env.STUDENT_PORTAL_ENABLED === 'true'; }
 function mountOpportunityPublicationRoutes(app, router, errorHandler, enabled = isOpportunityPublishingEnabled()) {
   if (!enabled) return app.use('/api/opportunity-publications', (_request, response) => response.status(404).json({ ok: false, error: { code: 'STUDENT_PORTAL_DISABLED', message: 'Student opportunity publishing is disabled.' } }));
-  if (!isIsolatedStudentTarget()) return app.use('/api/opportunity-publications', (_request, response) => response.status(503).json({ ok: false, error: { code: 'ISOLATED_TEST_TARGET_REQUIRED', message: 'Student opportunity publishing can only be enabled against the designated development/test project and database.' } }));
+  if (!isStudentPortalTargetConfigured()) return app.use('/api/opportunity-publications', (_request, response) => response.status(503).json({ ok: false, error: { code: 'APPWRITE_TARGET_NOT_CONFIRMED', message: 'Student opportunity publishing requires an explicitly confirmed Appwrite target.' } }));
   app.use('/api/opportunity-publications', router);
   app.use('/api/opportunity-publications', errorHandler);
 }
