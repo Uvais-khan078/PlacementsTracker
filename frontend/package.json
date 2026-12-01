@@ -16,7 +16,8 @@
     "appwrite": "^17.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.9.4"
+    "react-router-dom": "^7.9.4",
+    "read-excel-file": "^9.3.20"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

@@ -154,6 +154,11 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; color: #102a43; }
 .secondary-button { background: #fff; border: 1px solid #0e7490; color: #0e7490; font-weight: 700; margin-top: 4px; padding: 10px 15px; }
 .lead-header-actions { display: flex; gap: 8px; }
 .bulk-panel { margin-top: 16px; }
+.bulk-file-picker { align-items: flex-start; border: 1px dashed #9fb3c8; border-radius: 10px; color: #243b53; display: flex; flex-direction: column; font-size: .84rem; gap: 7px; margin: 12px 0; padding: 14px; }
+.bulk-file-picker input { max-width: 100%; }
+.bulk-file-picker span { color: #829ab1; font-size: .72rem; }
+.permanent-delete-control { align-items: flex-start; display: flex; flex-direction: column; gap: 4px; }
+.permanent-delete-control .inline-error { font-size: .68rem; max-width: 220px; }
 .bulk-textarea { border: 1px solid #bcccdc; color: #172b4d; font: .78rem ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 180px; padding: 12px; resize: vertical; width: 100%; }
 .header-checkbox { align-items: center; color: #486581; display: flex; font-size: .75rem; gap: 8px; margin: 12px 0; }
 .header-checkbox input { height: 16px; width: 16px; }

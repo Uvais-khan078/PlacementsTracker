@@ -54,10 +54,26 @@ const BULK_UPDATE_FIELDS = {
 };
 const TABLE_MODULE = { companies: 'Companies', contacts: 'Contacts', leads: 'Leads', communications: 'Communications', followups: 'Follow-ups', opportunities: 'Opportunities', academic_confirmations: 'Academic confirmations', students: 'Students', applications: 'Applications', interviews: 'Interviews', templates: 'Templates' };
 const ROUTE_TABLE = { companies: 'companies', contacts: 'contacts', leads: 'leads', communications: 'communications', followups: 'followups', opportunities: 'opportunities', 'academic-confirmations': 'academic_confirmations', students: 'students', applications: 'applications', interviews: 'interviews', templates: 'templates' };
+const PERMANENT_DELETE_DEPENDENCIES = Object.freeze({
+  companies: [['contacts', 'company_id'], ['leads', 'company_id'], ['communications', 'company_id'], ['followups', 'company_id'], ['opportunities', 'company_id'], ['academic_confirmations', 'company_id'], ['documents', 'related_entity_id', { related_entity_type: 'COMPANY' }], ['legacy_source_rows', 'company_id'], ['import_batch_rows', 'created_company_id']],
+  contacts: [['communications', 'contact_id'], ['followups', 'contact_id'], ['academic_confirmations', 'contact_id'], ['interviews', 'interviewer_contact_id'], ['resume_shares', 'shared_with_contact_id'], ['legacy_source_rows', 'contact_id'], ['import_batch_rows', 'created_contact_ids', {}, 'contains']],
+  leads: [['communications', 'lead_id'], ['followups', 'lead_id'], ['legacy_source_rows', 'lead_id'], ['import_batch_rows', 'created_lead_id']],
+  communications: [['communications', 'previous_communication_id'], ['followups', 'related_communication_id'], ['academic_confirmations', 'communication_id'], ['resume_shares', 'communication_id']],
+  notification_outbox: [['notification_reads', 'notification_id']],
+  followups: [],
+  opportunities: [['communications', 'opportunity_id'], ['followups', 'opportunity_id'], ['applications', 'opportunity_id'], ['interviews', 'opportunity_id'], ['academic_confirmations', 'opportunity_id'], ['opportunity_publications', 'opportunity_id'], ['student_opportunity_responses', 'opportunity_id'], ['resume_shares', 'opportunity_id'], ['documents', 'related_entity_id', { related_entity_type: 'OPPORTUNITY' }], ['notification_outbox', 'related_entity_id', { related_entity_type: 'OPPORTUNITY' }]],
+  academic_confirmations: [['documents', 'related_entity_id', { related_entity_type: 'ACADEMIC_CONFIRMATION' }]],
+  documents: [['communications', 'attachment_document_ids', {}, 'contains']],
+  students: [['applications', 'student_id'], ['student_opportunity_responses', 'student_id'], ['resume_shares', 'student_id'], ['notification_outbox', 'recipient_id', { recipient_type: 'STUDENT' }]],
+  applications: [['interviews', 'application_id'], ['documents', 'related_entity_id', { related_entity_type: 'APPLICATION' }], ['notification_outbox', 'related_entity_id', { related_entity_type: 'APPLICATION' }]],
+  interviews: [],
+  templates: [['communications', 'template_id']],
+  meeting_notes: [],
+});
 const IMPORT_HEADER_ALIASES = {
   company_name: ['Organisation Name', 'Organization Name', 'Company Name', 'Name of Company', 'Company'],
-  contact_name: ['Name of the HR', 'HR Name', 'HR Name/Head', 'Public HR / Recruiter Name'],
-  work_email: ['Email', 'HR Email ID', 'Email ID', 'Public HR / Recruitment Email', 'Active Email'],
+  contact_name: ['Name of the HR', 'HR Name', 'HR Name/Head', 'HR / contact name', 'HR Contact Name', 'Public HR / Recruiter Name'],
+  work_email: ['Email', 'HR Email', 'HR Email ID', 'Email ID', 'Work Email', 'Public HR / Recruitment Email', 'Active Email'],
   phone: ['Contact (Mobile)', 'Contact Number', 'HR Contact Number', 'Phone'],
   location: ['Location', 'Company Location', 'Location / City'],
   branches: ['Target Branches', 'Eligible Branches'],
@@ -121,6 +137,74 @@ async function getRow(tableId, rowId) {
     throw error;
   }
 }
+async function collectPermanentDeletePlan(tableId, recordId, state = { nodes: [], seen: new Set(), visiting: new Set(), resumeFiles: [] }) {
+  const key = `${tableId}:${recordId}`;
+  if (state.seen.has(key) || state.visiting.has(key)) return state;
+  state.visiting.add(key);
+  const row = await getRow(tableId, recordId);
+  const dependencies = PERMANENT_DELETE_DEPENDENCIES[tableId] || [];
+  for (const [dependentTable, field, extra = {}, operator = 'equal'] of dependencies) {
+    const rows = [];
+    for (let offset = 0; offset < 10000; offset += 100) {
+      const relationshipQuery = operator === 'contains' ? sdk.Query.contains(field, [recordId]) : sdk.Query.equal(field, [recordId]);
+      const result = await adminTables.listRows({ databaseId, tableId: dependentTable, queries: [relationshipQuery, ...Object.entries(extra).map(([name, value]) => sdk.Query.equal(name, [value])), sdk.Query.limit(100), sdk.Query.offset(offset)] });
+      rows.push(...result.rows);
+      if (result.rows.length < 100) break;
+      if (offset >= 9900) throw new AppError('CONFLICT', 'This record has too many linked rows for one safe cascade. Ask the system administrator to handle it.', 409);
+    }
+    for (const child of rows) await collectPermanentDeletePlan(dependentTable, child.$id, state);
+  }
+  if (tableId === 'communications') {
+    for (const documentId of stringArray(row.attachment_document_ids, 'attachment_document_ids', 4000)) await collectPermanentDeletePlan('documents', documentId, state);
+  }
+  if (tableId === 'opportunities') {
+    try {
+      const details = JSON.parse(row.details_json || '{}');
+      if (details.jd_document_id) await collectPermanentDeletePlan('documents', details.jd_document_id, state);
+    } catch { /* Keep malformed optional opportunity metadata from blocking deletion of otherwise linked rows. */ }
+  }
+  if (tableId === 'students') {
+    const mappings = await adminTables.listRows({ databaseId, tableId: 'student_accounts', queries: [sdk.Query.equal('student_id', [recordId]), sdk.Query.limit(2)] });
+    if (mappings.total > 1) throw new AppError('CONFLICT', 'Multiple login mappings are linked to this student; resolve them before deletion.', 409);
+    for (const mapping of mappings.rows) {
+      const reads = [];
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const result = await adminTables.listRows({ databaseId, tableId: 'notification_reads', queries: [sdk.Query.equal('user_id', [mapping.user_id]), sdk.Query.limit(100), sdk.Query.offset(offset)] });
+        reads.push(...result.rows);
+        if (result.rows.length < 100) break;
+        if (offset >= 9900) throw new AppError('CONFLICT', 'This student has too many notification read receipts for one safe cascade.', 409);
+      }
+      for (const receipt of reads) await collectPermanentDeletePlan('notification_reads', receipt.$id, state);
+      await collectPermanentDeletePlan('student_accounts', mapping.$id, state);
+    }
+    if (recruitmentBucketId) {
+      const prefix = `student-resume-${row.$id}-`;
+      const files = [];
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const result = await adminStorage.listFiles({ bucketId: recruitmentBucketId, search: prefix, queries: [sdk.Query.limit(100), sdk.Query.offset(offset)] });
+        files.push(...result.files.filter((file) => file.name.startsWith(prefix)));
+        if (result.files.length < 100) break;
+        if (offset >= 9900) throw new AppError('CONFLICT', 'This student has too many private resume files for one safe cascade.', 409);
+      }
+      state.resumeFiles.push(...files.map((file) => ({ bucketId: recruitmentBucketId, fileId: file.$id, studentId: row.$id })));
+    }
+  }
+  state.visiting.delete(key);
+  state.seen.add(key);
+  state.nodes.push({ tableId, row });
+  return state;
+}
+function permanentDeletePlanSummary(plan) {
+  const counts = {};
+  for (const { tableId } of plan.nodes) counts[tableId] = (counts[tableId] || 0) + 1;
+  if (plan.resumeFiles.length) counts['private resume files'] = plan.resumeFiles.length;
+  const documentFiles = plan.nodes.filter(({ tableId, row }) => tableId === 'documents' && row.storage_file_id).length;
+  if (documentFiles) counts['private document files'] = documentFiles;
+  const linkedAuthAccounts = new Set(plan.nodes.filter(({ tableId, row }) => tableId === 'student_accounts' && row.user_id).map(({ row }) => row.user_id)).size;
+  if (linkedAuthAccounts) counts['linked student Auth accounts'] = linkedAuthAccounts;
+  return counts;
+}
+function stableDeleteSummary(summary) { return JSON.stringify(Object.entries(summary || {}).sort(([a], [b]) => a.localeCompare(b))); }
 async function listRows(tableId, queries = []) {
   return adminTables.listRows({ databaseId, tableId, queries: [...queries, sdk.Query.limit(MAX_LIMIT), sdk.Query.orderDesc('$createdAt')] });
 }
@@ -373,11 +457,15 @@ router.delete('/documents/:documentId', async (request, response, next) => {
   try {
     const { member } = request.auth; if (member.role !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'Only TPO can remove recruitment evidence files.', 403);
     const row = await getRow('documents', request.params.documentId); if (row.is_archived) throw new AppError('NOT_FOUND', 'Document not found.', 404);
+    const [communicationRefs, confirmationRefs] = await Promise.all([
+      adminTables.listRows({ databaseId, tableId: 'communications', queries: [sdk.Query.contains('attachment_document_ids', [row.$id]), sdk.Query.limit(1)] }),
+    ]);
+    if (communicationRefs.total || confirmationRefs.total) throw new AppError('CONFLICT', 'This file is linked to a communication or confirmation. Remove that reference before permanently deleting the file.', 409);
     const bucketId = bucketIdForEntity(row.related_entity_type); if (row.bucket_id !== bucketId) throw new AppError('STORAGE_UNAVAILABLE', 'Document metadata points to an unexpected private Storage bucket.', 503); await ensurePrivateStorage(bucketId);
     await adminStorage.deleteFile({ bucketId, fileId: row.storage_file_id });
-    const updated = await adminTables.updateRow(databaseId, 'documents', row.$id, { ...row, is_archived: true, updated_at: now() });
-    await audit(member, 'ARCHIVE', 'documents', row.$id, { file_name: row.file_name }, { is_archived: true }, request);
-    response.json({ ok: true, data: { id: updated.$id, is_archived: true }, meta: { requestId: requestId(request) } });
+    await adminTables.deleteRow(databaseId, 'documents', row.$id);
+    await audit(member, 'PERMANENT_DELETE', 'documents', row.$id, { record_id: row.$id }, null, request);
+    response.json({ ok: true, data: { id: row.$id, permanentlyDeleted: true }, meta: { requestId: requestId(request) } });
   } catch (error) { next(error); }
 });
 
@@ -1682,5 +1770,55 @@ router.post('/imports/:batchId/commit', async (request, response, next) => {
 
 function setOpportunityUpdateNotifier(notifier) { if (typeof notifier !== 'function') throw new TypeError('Opportunity update notifier must be a function.'); opportunityUpdateNotifier = notifier; }
 function setApplicationStatusChangeNotifier(notifier) { if (typeof notifier !== 'function') throw new TypeError('Application status notifier must be a function.'); applicationStatusChangeNotifier = notifier; }
+
+router.get('/records/:tableId/:recordId/permanent-delete-preview', async (request, response, next) => {
+  try {
+    const { member } = request.auth;
+    if (member.role !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'Only a Super Admin can permanently delete records.', 403);
+    const { tableId, recordId } = request.params;
+    if (!Object.hasOwn(PERMANENT_DELETE_DEPENDENCIES, tableId)) throw new AppError('VALIDATION_ERROR', 'Permanent deletion is not available for this record type.', 400);
+    const plan = await collectPermanentDeletePlan(tableId, recordId);
+    response.json({ ok: true, data: { counts: permanentDeletePlanSummary(plan) }, meta: { requestId: requestId(request) } });
+  } catch (error) { next(error); }
+});
+
+router.delete('/records/:tableId/:recordId/permanently', async (request, response, next) => {
+  let removedRows = 0; let removedFiles = 0; let removedAuthAccounts = 0;
+  try {
+    const { member } = request.auth;
+    if (member.role !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'Only a Super Admin can permanently delete records.', 403);
+    const { tableId, recordId } = request.params;
+    if (!Object.hasOwn(PERMANENT_DELETE_DEPENDENCIES, tableId)) throw new AppError('VALIDATION_ERROR', 'Permanent deletion is not available for this record type.', 400);
+    if (request.body?.confirm_permanent_delete !== true) throw new AppError('VALIDATION_ERROR', 'Explicit permanent-deletion confirmation is required.', 400);
+    const plan = await collectPermanentDeletePlan(tableId, recordId);
+    const summary = permanentDeletePlanSummary(plan);
+    const linkedRows = plan.nodes.filter((node) => !(node.tableId === tableId && node.row.$id === recordId));
+    if (linkedRows.length || plan.resumeFiles.length) {
+      const confirmedCounts = request.body?.confirm_cascade_counts;
+      if (!confirmedCounts || stableDeleteSummary(confirmedCounts) !== stableDeleteSummary(summary)) throw new AppError('CONFLICT', 'Linked records changed since the deletion warning. Review the updated deletion preview and confirm again; nothing was deleted.', 409);
+    }
+    // Remove linked Auth identities before deleting their data rows. The preview reports every database row and private resume file first.
+    const authUserIds = [...new Set(plan.nodes.filter((node) => node.tableId === 'student_accounts').map((node) => node.row.user_id).filter(Boolean))];
+    for (const userId of authUserIds) { await adminUsers.delete(userId); removedAuthAccounts += 1; }
+    for (const file of plan.resumeFiles) { await adminStorage.deleteFile({ bucketId: file.bucketId, fileId: file.fileId }); removedFiles += 1; }
+    for (const { tableId: childTable, row } of plan.nodes) {
+      if (childTable === 'documents') {
+        const expectedBucketId = bucketIdForEntity(row.related_entity_type);
+        if (!row.bucket_id || row.bucket_id !== expectedBucketId) throw new AppError('STORAGE_UNAVAILABLE', 'A linked document points to an unexpected private Storage bucket; deletion stopped.', 503);
+        await ensurePrivateStorage(expectedBucketId);
+        await adminStorage.deleteFile({ bucketId: row.bucket_id, fileId: row.storage_file_id });
+        removedFiles += 1;
+      }
+      await adminTables.deleteRow(databaseId, childTable, row.$id);
+      removedRows += 1;
+    }
+    completeReadCache.clear();
+    await audit(member, 'PERMANENT_DELETE', tableId, recordId, { record_id: recordId }, null, request);
+    response.json({ ok: true, data: { id: recordId, permanentlyDeleted: true, deletedCounts: summary }, meta: { requestId: requestId(request) } });
+  } catch (error) {
+    if (removedRows || removedFiles || removedAuthAccounts) return response.status(500).json({ ok: false, error: { code: 'PARTIAL_PERMANENT_DELETE', message: `Deletion stopped after ${removedRows} record rows, ${removedFiles} files, and ${removedAuthAccounts} linked login accounts were removed. Some linked data may already be permanently deleted; refresh the lists before retrying.` } });
+    next(error);
+  }
+});
 
 module.exports = { router, setOpportunityUpdateNotifier, setApplicationStatusChangeNotifier, errorHandler: (error, _request, response, _next) => { const status = error.status || 500; if (status >= 500) console.error(error); response.status(status).json({ ok: false, error: { code: error.code || 'INTERNAL_ERROR', message: status >= 500 ? 'An unexpected server error occurred.' : error.message, ...(error.fieldErrors ? { fieldErrors: error.fieldErrors } : {}) } }); } };
